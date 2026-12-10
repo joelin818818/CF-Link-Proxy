@@ -398,9 +398,10 @@ const STYLES = `
   .login-form { width: 100%; max-width: 34rem; }
   .login-input {
     flex: 1 1 0%; border: none; outline: none; background: transparent;
-    font-size: 1rem; padding: 1rem 1.5rem; color: var(--input-text); min-width: 0;
+    font-size: 1.5rem; letter-spacing: .28em; text-align: center;
+    padding: 1rem 1.5rem; color: var(--input-text); min-width: 0;
   }
-  .login-input::placeholder { color: #9ca3af; }
+  .login-input::placeholder { color: #9ca3af; font-size: .95rem; letter-spacing: normal; }
   .login-error {
     min-height: 1.25rem; margin-top: 1rem;
     font-size: .8rem; color: rgba(255,255,255,.78);
