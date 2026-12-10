@@ -293,14 +293,19 @@ const STYLES = `
     transition: color .2s ease; flex-shrink: 0;
   }
   .icon-btn:hover { color: var(--clear-btn-hover); }
-  #access-button, .share-btn, .primary-btn {
-    border: none; cursor: pointer; padding: 1rem 1.4rem; color: var(--button-text);
-    background-color: var(--button-bg); font-weight: 500; transition: background-color .2s ease;
-    display: flex; align-items: center; gap: .5rem; flex-shrink: 0;
+  .action-group {
+    display: flex; align-items: center; flex-shrink: 0;
+    background: var(--button-bg); border-radius: 9999px;
+    padding: .25rem; margin: .25rem;
   }
-  #access-button:hover:not(:disabled), .share-btn:hover:not(:disabled), .primary-btn:hover:not(:disabled) { background-color: var(--button-hover); }
-  .share-btn { background-color: #6366f1; }
-  .share-btn:hover:not(:disabled) { background-color: #4f46e5; }
+  .action-btn {
+    border: 0; background: transparent; color: #fff; cursor: pointer;
+    padding: .75rem 1.1rem; font-size: .9rem; font-weight: 500;
+    display: flex; align-items: center; gap: .45rem; border-radius: 9999px;
+    transition: background-color .2s ease;
+  }
+  .action-btn:hover:not(:disabled) { background: rgba(255,255,255,.16); }
+  .action-btn:focus-visible { outline: 1px solid rgba(255,255,255,.85); outline-offset: 2px; }
   .icon { width: 1.2rem; height: 1.2rem; display: inline-block; fill: currentColor; vertical-align: middle; }
   #qr-modal {
     position: fixed; inset: 0; background: rgba(0,0,0,0.6); display: none;
@@ -343,7 +348,6 @@ const STYLES = `
     width: 100%; padding: .875rem 1rem; border: 1px solid var(--field-border);
     border-radius: .75rem; background: var(--field-bg); color: var(--input-text); font-size: 1rem;
   }
-  .primary-btn { width: 100%; justify-content: center; border-radius: .75rem; }
   .error-text { color: #fca5a5; font-size: .875rem; min-height: 1.25rem; margin-top: .75rem; }
   .big-spinner {
     width: 3.5rem; height: 3.5rem; border: 4px solid rgba(255,255,255,.35);
@@ -356,36 +360,16 @@ const STYLES = `
   }
   .toast.show { opacity: 1; }
 
-  .auth-shell {
-    min-height: 100vh; display: grid; place-items: center; padding: 2rem;
-    background: rgba(8, 10, 22, 0.42);
+  .login-form { width: 100%; max-width: 34rem; }
+  .login-input {
+    flex: 1 1 0%; border: none; outline: none; background: transparent;
+    font-size: 1rem; padding: 1rem 1.5rem; color: var(--input-text); min-width: 0;
   }
-  .auth-card { width: min(100%, 22rem); text-align: center; color: #f5f5f5; }
-  .auth-mark {
-    display: flex; align-items: center; justify-content: center; gap: .75rem;
-    margin-bottom: 2.75rem; font-size: .72rem; font-weight: 500;
-    letter-spacing: .32em; text-transform: uppercase; color: rgba(255,255,255,.88);
+  .login-input::placeholder { color: #9ca3af; }
+  .login-error {
+    min-height: 1.25rem; margin-top: 1rem;
+    font-size: .8rem; color: rgba(255,255,255,.78);
   }
-  .auth-mark:before, .auth-mark:after {
-    content: ''; width: 1.75rem; height: 1px; background: rgba(255,255,255,.32);
-  }
-  .auth-input {
-    width: 100%; padding: .85rem .25rem; background: transparent; color: #fff;
-    border: 0; border-bottom: 1px solid rgba(255,255,255,.35); border-radius: 0;
-    font-size: 1rem; text-align: center; outline: none;
-    transition: border-color .2s ease;
-  }
-  .auth-input::placeholder { color: rgba(255,255,255,.42); }
-  .auth-input:focus { border-bottom-color: #d4af37; }
-  .auth-button {
-    width: 100%; margin-top: 2.25rem; padding: .8rem;
-    border: 1px solid rgba(212,175,55,.6); background: transparent;
-    color: #e8c96a; font-size: .8rem; font-weight: 500; letter-spacing: .28em;
-    cursor: pointer; transition: background-color .2s ease, border-color .2s ease;
-  }
-  .auth-button:hover { background: rgba(212,175,55,.12); border-color: #d4af37; }
-  .auth-button:focus-visible, .auth-input:focus-visible { outline: 1px solid #d4af37; outline-offset: 4px; }
-  .auth-error { min-height: 1.2rem; margin-top: 1rem; font-size: .8rem; color: #ffb4a8; }
   @media (prefers-reduced-motion: reduce) { body { animation: none; } }
 `;
 
@@ -408,15 +392,22 @@ ${script ? '<script>' + script + '</script>' : ''}
 
 function renderLogin(theme, error = '') {
   const body = `
-  <div class="auth-shell">
-    <div class="auth-card">
-      <div class="auth-mark">CF-Link-Proxy</div>
-      <form method="post" action="/api/login">
-        <input class="auth-input" type="password" name="password" placeholder="访问密码" aria-label="访问密码" autocomplete="current-password" required autofocus>
-        <button class="auth-button" type="submit">登 录</button>
+  <div class="main-container">
+    <main class="content">
+      <h1 class="title">CF-Link-Proxy</h1>
+      <form class="login-form" method="post" action="/api/login">
+        <div class="form-container">
+          <input class="login-input" type="password" name="password" placeholder="访问密码" aria-label="访问密码" autocomplete="current-password" required autofocus>
+          <div class="action-group">
+            <button class="action-btn" type="submit">
+              <span>登录</span>
+              <svg class="icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M3 10a.75.75 0 01.75-.75h10.638L10.23 5.29a.75.75 0 111.04-1.08l5.5 5.25a.75.75 0 010 1.08l-5.5 5.25a.75.75 0 11-1.04-1.08l4.158-3.96H3.75A.75.75 0 013 10z" clip-rule="evenodd" /></svg>
+            </button>
+          </div>
+        </div>
       </form>
-      <div class="auth-error">${escapeHtml(error)}</div>
-    </div>
+      <div class="login-error">${escapeHtml(error)}</div>
+    </main>
   </div>`;
   return renderShell(theme, '登录 - CF-Link-Proxy', body, '');
 }
@@ -474,12 +465,14 @@ function renderHome(theme) {
         <button id="clear-btn" class="icon-btn" title="清除并重置" aria-label="清除">
           <svg class="icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor"><path d="M6.28 5.22a.75.75 0 00-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 101.06 1.06L10 11.06l3.72 3.72a.75.75 0 101.06-1.06L11.06 10l3.72-3.72a.75.75 0 00-1.06-1.06L10 8.94 6.28 5.22z" /></svg>
         </button>
-        <button id="share-btn" class="share-btn" title="生成可分享链接（30 天有效）">分享</button>
-        <button id="access-button">
-          <span id="button-text">访问</span>
-          <svg id="button-arrow" class="icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M3 10a.75.75 0 01.75-.75h10.638L10.23 5.29a.75.75 0 111.04-1.08l5.5 5.25a.75.75 0 010 1.08l-5.5 5.25a.75.75 0 11-1.04-1.08l4.158-3.96H3.75A.75.75 0 013 10z" clip-rule="evenodd" /></svg>
-          <svg id="button-spinner" class="icon spinner-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
-        </button>
+        <div class="action-group">
+          <button id="share-btn" class="action-btn" title="生成可分享链接（30 天有效）">分享</button>
+          <button id="access-button" class="action-btn">
+            <span id="button-text">访问</span>
+            <svg id="button-arrow" class="icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M3 10a.75.75 0 01.75-.75h10.638L10.23 5.29a.75.75 0 111.04-1.08l5.5 5.25a.75.75 0 010 1.08l-5.5 5.25a.75.75 0 11-1.04-1.08l4.158-3.96H3.75A.75.75 0 013 10z" clip-rule="evenodd" /></svg>
+            <svg id="button-spinner" class="icon spinner-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
+          </button>
+        </div>
       </div>
     </main>
 
