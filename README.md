@@ -1,124 +1,109 @@
 <div align="center">
 
-# 🚀 CF-Link-Proxy
+# CF-Link-Proxy
 
-### 让文件下载更快、更稳定的免费工具
-
-
+### 带密码登录与分享链接的 Cloudflare 下载代理
 
 </div>
 
-## 📖 这是什么？
+## 这是什么
 
-**CF-Link-Proxy** 是一个免费的文件下载加速工具，利用 Cloudflare 全球网络帮您下载那些速度慢或不稳定的文件。
+CF-Link-Proxy 是一个部署在 Cloudflare Pages 上的单文件代理下载工具。它把目标链接放在自己的路径中，通过 CF 网络中继请求；同时提供密码登录、可分享的临时链接以及二维码。
 
-> 💡 **简单来说**：就像给您的下载请求找了个“快递中转站”，让文件更快、更稳地到达您的电脑。
-
----
-
-## ✨ 功能亮点
+## 功能
 
 | 功能 | 说明 |
 |------|------|
-| ⚡️ **极速加载** | 页面瞬间打开，无需等待 |
-| 🎨 **美观界面** | 支持白天/夜间模式，保护您的眼睛 |
-| 📱 **手机扫码** | 生成二维码，手机也能用 |
-| 🔄 **智能重置** | 下载完成后自动恢复，不用刷新页面 |
-| ❌ **一键清除** | 一键清空链接，还能解决页面卡住问题 |
-| 🌐 **下载加速** | 通过 Cloudflare 全球网络中转，提升下载速度 |
-| 🔒 **安全可靠** | 无需注册，不保存您的任何数据 |
+| 密码登录 | 访问首页需输入密码，登录态有效期 365 天 |
+| 自动续期 | 登录态剩余有效期 ≤ 90 天时，自动从当前时刻续期 365 天 |
+| 分享链接 | 生成 30 天有效的分享链接，附二维码与一键复制 |
+| 中转页面 | 未登录用户打开分享链接时先显示“正在打开”动画，再跳转代理 |
+| 角色区分 | 已登录用户可使用 GET / HEAD / POST；未登录分享链接仅 GET / HEAD |
+| 请求头治理 | 不向目标站转发 Cookie、Authorization 等敏感头 |
+| 安全加固 | CSP、SRI、Host 重写、私网地址拦截、HMAC 签名令牌 |
 
----
+## 部署
 
-## 🎯 适用场景
+### 1. 准备代码
 
-✅ 下载国外软件/文件速度慢  
-✅ 某些资源经常下载中断  
-✅ 需要稳定下载大文件  
-❌ **不适合**：浏览网页、观看视频（专为下载优化）
+项目只需要一个函数文件：`functions/[[path]].js`。文件名中的 `[[path]]` 是 Cloudflare Pages 的 catch-all 路由语法，用于让一个文件处理所有路径；其中的名字 `path` 可以改，但双括号和所在目录不能改。
 
----
+### 2. 配置密码（必须）
 
-## 🚀 如何使用
+在 Cloudflare Dashboard → `Workers & Pages` → 你的项目 → `Settings` → `Environment variables` 中添加 Secret：
 
-### 方法一：使用在线版本（推荐）
-
-1. 打开部署好的网站链接
-2. 粘贴您要下载的文件链接
-3. 点击“访问”按钮
-4. 开始下载！
-
-### 方法二：自己部署（免费）
-
-**步骤 1：准备代码**
-```
-下载本项目 → 找到 functions/[[path]].js
+```text
+ACCESS_PASSWORD = 你的访问密码
 ```
 
-**步骤 2：部署到 Cloudflare**
-1. 登录 [Cloudflare](https://www.cloudflare.com/)
-2. 进入 "Workers & Pages"
-3. 创建 Pages 项目，上传代码
-4. 完成！无需任何配置
+可选 Secret（不填则自动从 `ACCESS_PASSWORD` 派生）：
 
-> 💡 **全程免费**，Cloudflare 提供免费套餐
+```text
+AUTH_SECRET  = 登录 Cookie 签名密钥
+SHARE_SECRET = 分享链接签名密钥
+```
 
----
+只配置 `ACCESS_PASSWORD` 即可运行。
 
-## 🔧 高级玩法（可选）
+### 3. 部署
 
-如果您懂一些技术，可以自定义请求头：
+Dashboard 直接上传仓库即可；或使用 Wrangler：
+
+```bash
+npm install
+npm run deploy      # wrangler pages deploy .
+```
+
+## 本地开发
+
+在项目根目录创建 `.dev.vars`（已被 `.gitignore` 忽略）：
+
+```text
+ACCESS_PASSWORD=local-dev-password
+```
+
+然后：
+
+```bash
+npm install
+npm start           # wrangler pages dev .
+```
+
+## 使用
+
+1. 打开站点，输入密码登录。
+2. 粘贴目标链接：
+   - 点 **访问**：直接在新标签页打开代理链接（需要已登录）。
+   - 点 **分享**：生成 30 天有效的分享链接和二维码，可复制发给别人。
+3. 未登录用户打开分享链接时，先看到“正在打开”中转页，随后自动进入下载；只能使用 GET / HEAD。
+4. 已登录客户端不受分享参数影响，原始链接照常可用，也支持 POST 上传。
+
+## 自定义请求头
+
+在 `functions/[[path]].js` 顶部修改 `specialCases`。域名专属规则会与 `*` 通配规则**合并**（同名以专属规则为准）：
 
 ```javascript
-// 在 functions/[[path]].js 中找到 specialCases
 const specialCases = {
-  "*": {  // 对所有网站生效
+  "*": {
     "Origin": "DELETE",
     "Referer": "DELETE"
   },
-  "download.example.com": {  // 对特定网站
-    "Range": "KEEP"  // 支持断点续传
+  "download.example.com": {
+    "Range": "KEEP"
   }
 };
 ```
 
----
+## 安全说明
 
-## ⚠️ 注意事项
+- 分享链接是 bearer token：拿到链接的人在 30 天内都可使用，请按需重新生成。
+- 分享令牌用 HMAC 签名并绑定目标地址，不能拿去访问其他链接。
+- 代理会拦截 localhost、私网 IP、链路本地地址等目标。
+- 登录 Cookie 为 `HttpOnly + Secure（HTTPS 下）+ SameSite=Lax`，且不会转发给目标站。
+- 二维码库通过 CDN 加载，但带 SRI 完整性校验。
 
-1. **仅限下载**：这个工具专门为文件下载设计，不适合浏览网页
-2. **遵守规则**：请合法使用，遵守 Cloudflare 服务条款
-3. **免费限制**：免费版有使用次数限制，一般个人使用足够
+## 版本与协议
 
----
+当前版本 v2.1.0，更新记录见 [VERSIONS.md](./VERSIONS.md)。
 
-## 📄 版本更新
-
-查看最新版本更新记录 → [VERSIONS.md](./VERSIONS.md)
-
-- **v2.0**：新增夜间模式、二维码、界面美化
-- **v1.0**：基础代理下载功能
-
----
-
-## 🤝 参与贡献
-
-欢迎提交 Issue 和 Pull Request！
-
-- 📦 **源码**：[GitHub 仓库](https://github.com/joelin818818/CF-Link-Proxy)
-- 🐛 **反馈问题**：点击仓库的 Issues 标签
-- 💡 **功能建议**：欢迎提出您的想法
-
----
-
-## 📄 开源协议
-
-本项目基于 MIT 协议开源，详见 [LICENSE](LICENSE) 文件。
-
----
-
-<div align="center">
-
-⭐ 如果这个项目帮到您，欢迎点个 Star 支持一下！
-
-</div>
+本项目基于 [MIT 协议](./LICENSE) 开源。

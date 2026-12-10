@@ -1,10 +1,10 @@
 {
   "name": "cf-link-proxy",
-  "version": "1.2.0",
+  "version": "2.1.0",
   "private": true,
   "scripts": {
-    "deploy": "wrangler deploy",
-    "start": "wrangler dev"
+    "deploy": "wrangler pages deploy .",
+    "start": "wrangler pages dev ."
   },
   "devDependencies": {
     "wrangler": "^3.0.0"
