@@ -30,7 +30,7 @@ const specialCases = {
 const encoder = new TextEncoder();
 
 const SECURITY_HEADERS = {
-  'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+  'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.bootcdn.net; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'no-referrer',
   'X-Frame-Options': 'DENY'
@@ -70,25 +70,43 @@ async function sha256Hex(value) {
   return hex(await crypto.subtle.digest('SHA-256', encoder.encode(value)));
 }
 
+const secretCache = new Map();
+const hmacKeyCache = new Map();
+const htmlCache = new Map();
+
+async function derivedSecret(prefix, password) {
+  const cacheKey = prefix + password;
+  let value = secretCache.get(cacheKey);
+  if (!value) {
+    value = await sha256Hex(prefix + password);
+    secretCache.set(cacheKey, value);
+  }
+  return value;
+}
+
 async function hmac(secret, data) {
-  const key = await crypto.subtle.importKey(
-    'raw', encoder.encode(secret),
-    { name: 'HMAC', hash: 'SHA-256' },
-    false, ['sign']
-  );
+  let key = hmacKeyCache.get(secret);
+  if (!key) {
+    key = await crypto.subtle.importKey(
+      'raw', encoder.encode(secret),
+      { name: 'HMAC', hash: 'SHA-256' },
+      false, ['sign']
+    );
+    hmacKeyCache.set(secret, key);
+  }
   return b64url(new Uint8Array(await crypto.subtle.sign('HMAC', key, encoder.encode(data))));
 }
 
 async function getAuthSecret(env) {
   if (env.AUTH_SECRET) return env.AUTH_SECRET;
   if (!env.ACCESS_PASSWORD) throw new Error('MISSING_ACCESS_PASSWORD');
-  return await sha256Hex('auth:' + env.ACCESS_PASSWORD);
+  return await derivedSecret('auth:', env.ACCESS_PASSWORD);
 }
 
 async function getShareSecret(env) {
   if (env.SHARE_SECRET) return env.SHARE_SECRET;
   if (!env.ACCESS_PASSWORD) throw new Error('MISSING_ACCESS_PASSWORD');
-  return await sha256Hex('share:' + env.ACCESS_PASSWORD);
+  return await derivedSecret('share:', env.ACCESS_PASSWORD);
 }
 
 function parseCookies(header) {
@@ -105,8 +123,9 @@ function parseCookies(header) {
   return result;
 }
 
-function getTheme(request) {
-  return parseCookies(request.headers.get('Cookie')).get(COOKIE_THEME) === 'dark' ? 'dark' : 'light';
+function getTheme(request, cookies) {
+  const parsed = cookies || parseCookies(request.headers.get('Cookie'));
+  return parsed.get(COOKIE_THEME) === 'dark' ? 'dark' : 'light';
 }
 
 function authCookie(exp, signature, secure) {
@@ -121,9 +140,10 @@ function authCookie(exp, signature, secure) {
   return parts.join('; ');
 }
 
-async function readAuth(request, env) {
+async function readAuth(request, env, cookies) {
   const result = { valid: false, cookieHeader: null };
-  const raw = parseCookies(request.headers.get('Cookie')).get(COOKIE_AUTH);
+  const parsed = cookies || parseCookies(request.headers.get('Cookie'));
+  const raw = parsed.get(COOKIE_AUTH);
   if (!raw) return result;
 
   const parts = raw.split('.');
@@ -147,7 +167,10 @@ async function readAuth(request, env) {
 function isBlockedHost(hostname) {
   const h = hostname.toLowerCase().replace(/^\[|\]$/g, '');
   if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.internal')) return true;
-  if (h === '::1' || h.startsWith('fc') || h.startsWith('fd') || h.startsWith('fe80:')) return true;
+  if (h.includes(':')) {
+    if (h === '::1' || h.startsWith('fc') || h.startsWith('fd') || h.startsWith('fe80:')) return true;
+    return false;
+  }
   const m = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
   if (!m) return false;
   const a = Number(m[1]);
@@ -261,6 +284,8 @@ const STYLES = `
   .main-container { min-height: 100vh; display: flex; flex-direction: column; align-items: center; padding: 1rem; }
   .header, .footer { width: 100%; max-width: 80rem; padding: 1.5rem 1rem; z-index: 10;}
   .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: auto; }
+  .header-actions { display: flex; align-items: center; gap: .5rem; }
+  .header-actions form { margin: 0; }
   .content { display: flex; flex-direction: column; align-items: center; justify-content: center; margin: auto 0; text-align: center; width: 100%;}
   .footer { margin-top: auto; text-align: center; font-size: .875rem; color: var(--footer-text); }
   .header-btn {
@@ -294,9 +319,9 @@ const STYLES = `
   }
   .icon-btn:hover { color: var(--clear-btn-hover); }
   .action-group {
-    display: flex; align-items: center; flex-shrink: 0;
-    background: var(--button-bg); border-radius: 9999px;
-    padding: .25rem; margin: .25rem;
+    display: flex; align-items: center; gap: .25rem; flex-shrink: 0;
+    background: rgba(255,255,255,.26); border: 1px solid rgba(255,255,255,.38);
+    border-radius: 9999px; padding: .25rem; margin: .25rem;
   }
   .action-btn {
     border: 0; background: transparent; color: #fff; cursor: pointer;
@@ -306,6 +331,16 @@ const STYLES = `
   }
   .action-btn:hover:not(:disabled) { background: rgba(255,255,255,.16); }
   .action-btn:focus-visible { outline: 1px solid rgba(255,255,255,.85); outline-offset: 2px; }
+  #share-btn { background: #2563eb; }
+  #access-button { background: #3b82f6; }
+  #share-btn:hover:not(:disabled) { background: #1d4ed8; }
+  #access-button:hover:not(:disabled) { background: #2563eb; }
+  html.dark #share-btn { background: #1d4ed8; }
+  html.dark #access-button { background: #2563eb; }
+  html.dark #share-btn:hover:not(:disabled) { background: #1e40af; }
+  html.dark #access-button:hover:not(:disabled) { background: #1d4ed8; }
+  .login-submit { background: var(--button-bg); }
+  .login-submit:hover:not(:disabled) { background: var(--button-hover); }
   .icon { width: 1.2rem; height: 1.2rem; display: inline-block; fill: currentColor; vertical-align: middle; }
   #qr-modal {
     position: fixed; inset: 0; background: rgba(0,0,0,0.6); display: none;
@@ -380,7 +415,7 @@ function renderShell(theme, title, bodyContent, script, withQrious = false) {
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>${escapeHtml(title)}</title>
-  ${withQrious ? '<script src="https://cdnjs.cloudflare.com/ajax/libs/qrious/4.0.2/qrious.min.js" integrity="sha384-Dr98ddmUw2QkdCarNQ+OL7xLty7cSxgR0T7v1tq4UErS/qLV0132sBYTolRAFuOV" crossorigin="anonymous" referrerpolicy="no-referrer"></script>' : ''}
+  ${withQrious ? '<script src="https://cdn.bootcdn.net/ajax/libs/qrious/4.0.2/qrious.min.js" integrity="sha384-Dr98ddmUw2QkdCarNQ+OL7xLty7cSxgR0T7v1tq4UErS/qLV0132sBYTolRAFuOV" crossorigin="anonymous" referrerpolicy="no-referrer"></script>' : ''}
   <style>${STYLES}</style>
 </head>
 <body>
@@ -391,6 +426,9 @@ ${script ? '<script>' + script + '</script>' : ''}
 }
 
 function renderLogin(theme, error = '') {
+  const cacheKey = 'login:' + theme + ':' + error;
+  const cached = htmlCache.get(cacheKey);
+  if (cached) return cached;
   const body = `
   <div class="main-container">
     <main class="content">
@@ -399,7 +437,7 @@ function renderLogin(theme, error = '') {
         <div class="form-container">
           <input class="login-input" type="password" name="password" placeholder="访问密码" aria-label="访问密码" autocomplete="current-password" required autofocus>
           <div class="action-group">
-            <button class="action-btn" type="submit">
+            <button class="action-btn login-submit" type="submit">
               <span>登录</span>
               <svg class="icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M3 10a.75.75 0 01.75-.75h10.638L10.23 5.29a.75.75 0 111.04-1.08l5.5 5.25a.75.75 0 010 1.08l-5.5 5.25a.75.75 0 11-1.04-1.08l4.158-3.96H3.75A.75.75 0 013 10z" clip-rule="evenodd" /></svg>
             </button>
@@ -409,7 +447,9 @@ function renderLogin(theme, error = '') {
       <div class="login-error">${escapeHtml(error)}</div>
     </main>
   </div>`;
-  return renderShell(theme, '登录 - CF-Link-Proxy', body, '');
+  const html = renderShell(theme, '登录 - CF-Link-Proxy', body, '');
+  htmlCache.set(cacheKey, html);
+  return html;
 }
 
 function renderDenied(theme) {
@@ -444,6 +484,9 @@ function renderInterstitial(directPath, theme) {
 }
 
 function renderHome(theme) {
+  const cacheKey = 'home:' + theme;
+  const cached = htmlCache.get(cacheKey);
+  if (cached) return cached;
   const body = `
   <div class="main-container">
     <header class="header">
@@ -451,11 +494,19 @@ function renderHome(theme) {
         <svg class="icon" role="img" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.466-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297 24 5.67 18.627.297 12 .297z"/></svg>
         <span>GitHub</span>
       </a>
+      <div class="header-actions">
       <button id="theme-toggle" class="header-btn" aria-label="切换主题">
         <svg class="icon sun-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M12 3a.75.75 0 01.75.75v1.5a.75.75 0 01-1.5 0v-1.5A.75.75 0 0112 3zM7.06 7.06a.75.75 0 011.06 0l1.06 1.06a.75.75 0 01-1.06 1.06l-1.06-1.06a.75.75 0 010-1.06zM3 12a.75.75 0 01.75-.75h1.5a.75.75 0 010 1.5h-1.5A.75.75 0 013 12zm3.94 4.94a.75.75 0 011.06 0l1.06 1.06a.75.75 0 01-1.06 1.06l-1.06-1.06a.75.75 0 010-1.06zM12 18a.75.75 0 01.75.75v1.5a.75.75 0 01-1.5 0v-1.5A.75.75 0 0112 18zm4.94-3.94a.75.75 0 011.06 0l1.06 1.06a.75.75 0 01-1.06 1.06l-1.06-1.06a.75.75 0 010-1.06zM21 12a.75.75 0 01-.75.75h-1.5a.75.75 0 010-1.5h1.5a.75.75 0 01.75.75zM15.88 7.06a.75.75 0 011.06 0l1.06 1.06a.75.75 0 01-1.06 1.06l-1.06-1.06a.75.75 0 010-1.06zM12 7.5a4.5 4.5 0 100 9 4.5 4.5 0 000-9z"/></svg>
         <svg class="icon moon-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path fill-rule="evenodd" d="M9.528 1.718a.75.75 0 01.162.819A8.97 8.97 0 009 6a9 9 0 009 9 8.97 8.97 0 003.463-.69.75.75 0 01.981.98 10.503 10.503 0 01-9.694 6.46c-5.799 0-10.5-4.701-10.5-10.5 0-3.833 2.067-7.17 5.168-8.972a.75.75 0 01.818.162z" clip-rule="evenodd" /></svg>
         <span id="theme-text">Dark Mode</span>
       </button>
+        <form method="post" action="/api/logout">
+          <button class="header-btn" type="submit" aria-label="退出登录">
+            <svg class="icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/></svg>
+            <span>退出</span>
+          </button>
+        </form>
+      </div>
     </header>
 
     <main class="content">
@@ -645,7 +696,9 @@ function renderHome(theme) {
     });
   `;
 
-  return renderShell(theme, 'CF-Link-Proxy', body, script, true);
+  const html = renderShell(theme, 'CF-Link-Proxy', body, script, true);
+  htmlCache.set(cacheKey, html);
+  return html;
 }
 
 function applyHeaderRules(headers, hostname) {
@@ -708,15 +761,24 @@ async function handleLogin(request, url, env) {
   let form;
   try { form = await request.formData(); } catch (e) { return textResponse('请求格式无效', 400); }
   const password = String(form.get('password') || '');
-  const expected = await sha256Hex(env.ACCESS_PASSWORD);
-  if (!constantTimeEqual(await sha256Hex(password), expected)) {
-    return htmlResponse(renderLogin(getTheme(request), '密码错误，请重试'), 401);
+  const expected = await derivedSecret('login-check:', env.ACCESS_PASSWORD);
+  if (!constantTimeEqual(await derivedSecret('login-check:', password), expected)) {
+    return redirect('/login?error=1');
   }
 
   const exp = nowSec() + AUTH_DAYS * DAY;
   const secret = await getAuthSecret(env);
   const signature = await hmac(secret, String(exp));
   return redirect('/', { 'Set-Cookie': authCookie(exp, signature, url.protocol === 'https:') });
+}
+
+function handleLogout(request, url) {
+  if (request.method !== 'POST') return textResponse('方法不允许', 405);
+  if (!sameOrigin(request, url)) return textResponse('请求来源无效', 403);
+  const secure = url.protocol === 'https:' ? '; Secure' : '';
+  return redirect('/login', {
+    'Set-Cookie': COOKIE_AUTH + '=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0' + secure
+  });
 }
 
 async function handleShare(request, url, env) {
@@ -769,13 +831,21 @@ export async function onRequest(context) {
 
   try {
     if (path === '/api/login') return await handleLogin(request, url, env);
+    if (path === '/api/logout') return handleLogout(request, url);
     if (path === '/api/share') return await handleShare(request, url, env);
 
-    const auth = await readAuth(request, env);
-    const theme = getTheme(request);
+    const cookies = parseCookies(request.headers.get('Cookie'));
+    const auth = await readAuth(request, env, cookies);
+    const theme = getTheme(request, cookies);
+
+    if (path === '/login') {
+      if (auth.valid) return redirect('/');
+      const error = url.searchParams.has('error') ? '密码错误，请重试' : '';
+      return htmlResponse(renderLogin(theme, error));
+    }
 
     if (path === '/') {
-      if (!auth.valid) return renderLoginHtml(theme);
+      if (!auth.valid) return redirect('/login');
       const extra = auth.cookieHeader ? { 'Set-Cookie': auth.cookieHeader } : {};
       return htmlResponse(renderHome(theme), 200, extra);
     }
@@ -804,7 +874,7 @@ export async function onRequest(context) {
     if (!targetUrl) return textResponse('无效的目标 URL', 400);
 
     if (!auth.valid) {
-      if (!token) return renderLoginHtml(theme);
+      if (!token) return redirect('/login');
       const allowed = await verifyShare(token, targetStr, env);
       if (!allowed) return htmlResponse(renderDenied(theme), 403);
       if (mode === 's') {
@@ -824,8 +894,4 @@ export async function onRequest(context) {
     console.error('处理请求时出错:', e);
     return textResponse('服务暂时不可用', 500);
   }
-}
-
-function renderLoginHtml(theme) {
-  return htmlResponse(renderLogin(theme));
 }
