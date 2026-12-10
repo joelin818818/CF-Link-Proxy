@@ -577,7 +577,7 @@ function renderHome(theme) {
 
     <footer class="footer">
       <p>通过 CF 网络中继请求 · <kbd>/</kbd> 键快速聚焦搜索框</p>
-      <p style="margin-top: 0.5rem; font-size: 0.75rem; opacity: 0.6;">v2.1</p>
+      <p style="margin-top: 0.5rem; font-size: 0.75rem; opacity: 0.6;">v2.2</p>
     </footer>
   </div>
   <div id="toast" class="toast"></div>`;
@@ -745,6 +745,35 @@ function applyHeaderRules(headers, hostname) {
   }
 }
 
+function toProxyUrl(value, baseUrl, proxyOrigin) {
+  const v = value.trim();
+  if (!v || v.startsWith('#') || /^(?:javascript|mailto|tel|data|blob):/i.test(v)) return value;
+  let absolute;
+  try {
+    if (/^https?:\/\//i.test(v)) absolute = new URL(v).href;
+    else if (v.startsWith('//')) absolute = new URL('https:' + v).href;
+    else absolute = new URL(v, baseUrl).href;
+  } catch (e) {
+    return value;
+  }
+  if (absolute.startsWith(proxyOrigin + '/')) return value;
+  return proxyOrigin + '/' + encodeURIComponent(absolute);
+}
+
+function rewriteHtmlLinks(html, finalUrl, proxyOrigin) {
+  const base = new URL(finalUrl);
+  return html.replace(/<[^>]+>/g, tag => tag.replace(
+    /(\s(?:href|src|action|poster)\s*=\s*)(["'])(.*?)\2/gi,
+    (match, prefix, quote, value) => prefix + quote + escapeHtml(toProxyUrl(value, base, proxyOrigin)) + quote
+  ));
+}
+
+function injectBaseTag(html, finalUrl) {
+  if (/<base\b/i.test(html)) return html;
+  const baseTag = '<base href="' + escapeHtml(finalUrl) + '">';
+  return /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, match => match + baseTag) : baseTag + html;
+}
+
 async function doProxy(request, targetUrl, renewedCookie) {
   const dropRequest = new Set([
     'cookie', 'authorization', 'proxy-authorization', 'host', 'content-length',
@@ -772,7 +801,8 @@ async function doProxy(request, targetUrl, renewedCookie) {
   const skipResponse = new Set([
     'connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization',
     'te', 'trailer', 'transfer-encoding', 'upgrade', 'content-encoding',
-    'content-length', 'set-cookie'
+    'content-length', 'set-cookie',
+    'content-security-policy', 'content-security-policy-report-only'
   ]);
   const outHeaders = new Headers();
   for (const [key, value] of upstream.headers) {
@@ -781,7 +811,15 @@ async function doProxy(request, targetUrl, renewedCookie) {
   for (const [key, value] of Object.entries(CORS_HEADERS)) outHeaders.set(key, value);
   if (renewedCookie) outHeaders.append('Set-Cookie', renewedCookie);
 
-  return new Response(upstream.body, {
+  let body = upstream.body;
+  const contentType = upstream.headers.get('content-type') || '';
+  if (request.method !== 'HEAD' && contentType.includes('text/html')) {
+    const finalUrl = upstream.url || targetUrl.toString();
+    const html = await upstream.text();
+    body = injectBaseTag(rewriteHtmlLinks(html, finalUrl, new URL(request.url).origin), finalUrl);
+  }
+
+  return new Response(body, {
     status: upstream.status,
     statusText: upstream.statusText,
     headers: outHeaders
