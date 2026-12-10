@@ -18,7 +18,10 @@ const COOKIE_THEME = 'theme';
 const AUTH_DAYS = 365;
 const RENEW_THRESHOLD_DAYS = 90;
 const SHARE_DAYS = 30;
+const SHARE_SIG_BYTES = 7;
 const DAY = 86400;
+const LOGIN_MAX_ATTEMPTS = 10;
+const LOGIN_WINDOW_SECONDS = 60;
 
 const specialCases = {
   "*": {
@@ -73,6 +76,7 @@ async function sha256Hex(value) {
 const secretCache = new Map();
 const hmacKeyCache = new Map();
 const htmlCache = new Map();
+const loginAttempts = new Map();
 
 async function derivedSecret(prefix, password) {
   const cacheKey = prefix + password;
@@ -84,7 +88,7 @@ async function derivedSecret(prefix, password) {
   return value;
 }
 
-async function hmac(secret, data) {
+async function hmac(secret, data, bytes = 32) {
   let key = hmacKeyCache.get(secret);
   if (!key) {
     key = await crypto.subtle.importKey(
@@ -94,7 +98,7 @@ async function hmac(secret, data) {
     );
     hmacKeyCache.set(secret, key);
   }
-  return b64url(new Uint8Array(await crypto.subtle.sign('HMAC', key, encoder.encode(data))));
+  return b64url(new Uint8Array(await crypto.subtle.sign('HMAC', key, encoder.encode(data))).slice(0, bytes));
 }
 
 async function getAuthSecret(env) {
@@ -164,13 +168,7 @@ async function readAuth(request, env, cookies) {
   return result;
 }
 
-function isBlockedHost(hostname) {
-  const h = hostname.toLowerCase().replace(/^\[|\]$/g, '');
-  if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.internal')) return true;
-  if (h.includes(':')) {
-    if (h === '::1' || h.startsWith('fc') || h.startsWith('fd') || h.startsWith('fe80:')) return true;
-    return false;
-  }
+function isBlockedIpv4(h) {
   const m = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
   if (!m) return false;
   const a = Number(m[1]);
@@ -181,6 +179,28 @@ function isBlockedHost(hostname) {
   if (a === 192 && b === 168) return true;
   if (a === 100 && b >= 64 && b <= 127) return true;
   return false;
+}
+
+function isBlockedHost(hostname) {
+  const h = hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.internal')) return true;
+  if (h.startsWith('::ffff:')) {
+    const tail = h.slice(7);
+    if (tail.includes('.')) return isBlockedIpv4(tail);
+    const parts = tail.split(':');
+    if (parts.length === 2) {
+      const hi = parseInt(parts[0], 16);
+      const lo = parseInt(parts[1], 16);
+      if (Number.isFinite(hi) && Number.isFinite(lo)) {
+        return isBlockedIpv4((hi >> 8) + '.' + (hi & 255) + '.' + (lo >> 8) + '.' + (lo & 255));
+      }
+    }
+  }
+  if (h.includes(':')) {
+    if (h === '::1' || h.startsWith('fc') || h.startsWith('fd') || h.startsWith('fe80:')) return true;
+    return false;
+  }
+  return isBlockedIpv4(h);
 }
 
 function normalizeTarget(input) {
@@ -202,6 +222,26 @@ function sameOrigin(request, url) {
   const origin = request.headers.get('Origin');
   if (!origin || origin === 'null') return true;
   return origin === url.origin;
+}
+
+function loginKey(request) {
+  return request.headers.get('CF-Connecting-IP') || request.headers.get('x-forwarded-for') || 'unknown';
+}
+
+function allowLoginAttempt(request) {
+  const key = loginKey(request);
+  const now = nowSec();
+  if (loginAttempts.size > 1000) {
+    for (const [k, v] of loginAttempts) if (v.until <= now) loginAttempts.delete(k);
+  }
+  const record = loginAttempts.get(key);
+  if (!record || record.until <= now) {
+    loginAttempts.set(key, { count: 1, until: now + LOGIN_WINDOW_SECONDS });
+    return true;
+  }
+  if (record.count >= LOGIN_MAX_ATTEMPTS) return false;
+  record.count++;
+  return true;
 }
 
 function escapeHtml(value) {
@@ -248,10 +288,9 @@ const STYLES = `
     --text-color: #334155; --card-bg: rgba(255, 255, 255, 0.7);
     --card-shadow: 0 20px 25px -5px rgba(0,0,0,.1), 0 8px 10px -6px rgba(0,0,0,.1);
     --input-text: #1e293b; --footer-text: #64748b; --kbd-bg: #e2e8f0; --kbd-text: #475569;
-    --button-bg: #3b82f6; --button-hover: #2563eb; --button-text: #ffffff;
-    --header-button-bg: rgba(255, 255, 255, 0.5); --header-button-hover: #ffffff;
+    --button-bg: #3b82f6; --button-hover: #2563eb;
+    --header-button-bg: rgba(255, 255, 255, 0.5);
     --header-button-text: #475569;
-    --title-gradient-start: #3b82f6; --title-gradient-end: #6366f1;
     --clear-btn-color: #94a3b8; --clear-btn-hover: #475569;
     --modal-bg: rgba(255, 255, 255, 0.95);
     --field-bg: rgba(255,255,255,.85); --field-border: rgba(148,163,184,.45);
@@ -262,7 +301,7 @@ const STYLES = `
     --card-shadow: 0 20px 25px -5px rgba(0,0,0,.2), 0 8px 10px -6px rgba(0,0,0,.2);
     --input-text: #f1f5f9; --footer-text: #94a3b8; --kbd-bg: #334155; --kbd-text: #e2e8f0;
     --button-bg: #3b82f6; --button-hover: #60a5fa;
-    --header-button-bg: rgba(30, 41, 59, 0.4); --header-button-hover: #334155;
+    --header-button-bg: rgba(30, 41, 59, 0.4);
     --header-button-text: #cbd5e1;
     --clear-btn-color: #64748b; --clear-btn-hover: #e2e8f0;
     --modal-bg: rgba(30, 41, 59, 0.95);
@@ -379,11 +418,6 @@ const STYLES = `
     box-shadow: var(--card-shadow); text-align: center;
   }
   .center-card h1 { color: #fff; margin: 0 0 1.5rem; font-size: 2rem; text-shadow: 0 2px 10px rgba(0,0,0,.2); }
-  .field {
-    width: 100%; padding: .875rem 1rem; border: 1px solid var(--field-border);
-    border-radius: .75rem; background: var(--field-bg); color: var(--input-text); font-size: 1rem;
-  }
-  .error-text { color: #fca5a5; font-size: .875rem; min-height: 1.25rem; margin-top: .75rem; }
   .big-spinner {
     width: 3.5rem; height: 3.5rem; border: 4px solid rgba(255,255,255,.35);
     border-top-color: #fff; border-radius: 50%; animation: spin .8s linear infinite; margin: 0 auto 1.5rem;
@@ -758,6 +792,9 @@ async function handleLogin(request, url, env) {
   if (request.method !== 'POST') return textResponse('方法不允许', 405);
   if (!sameOrigin(request, url)) return textResponse('请求来源无效', 403);
   if (!env.ACCESS_PASSWORD) return textResponse('未配置 ACCESS_PASSWORD，请在 Pages Secrets 中设置', 500);
+  if (!allowLoginAttempt(request)) {
+    return textResponse('尝试次数过多，请稍后再试', 429, { 'Retry-After': String(LOGIN_WINDOW_SECONDS) });
+  }
 
   let form;
   try { form = await request.formData(); } catch (e) { return textResponse('请求格式无效', 400); }
@@ -767,6 +804,7 @@ async function handleLogin(request, url, env) {
     return redirect('/login?error=1');
   }
 
+  loginAttempts.delete(loginKey(request));
   const exp = nowSec() + AUTH_DAYS * DAY;
   const secret = await getAuthSecret(env);
   const signature = await hmac(secret, String(exp));
@@ -794,31 +832,25 @@ async function handleShare(request, url, env) {
   const target = normalizeTarget(body.target);
   if (!target) return jsonResponse({ error: '目标地址无效' }, 400);
 
-  const exp = nowSec() + SHARE_DAYS * DAY;
-  const nonceBytes = new Uint8Array(16);
-  crypto.getRandomValues(nonceBytes);
-  const nonce = b64url(nonceBytes);
+  const signedDay = Math.floor(nowSec() / DAY);
+  const dayStr = signedDay.toString(36).padStart(3, '0');
   const secret = await getShareSecret(env);
-  const signature = await hmac(secret, exp + '.' + nonce + '.' + target);
-  const token = exp + '.' + nonce + '.' + signature;
-  const sharePath = '/s/' + token + '/' + encodeURIComponent(target);
+  const token = await hmac(secret + ':' + dayStr, target, SHARE_SIG_BYTES);
+  const sharePath = '/s/' + dayStr + '/' + token + '/' + encodeURIComponent(target);
   const shareUrl = new URL(sharePath, url.origin).toString();
 
   const extra = auth.cookieHeader ? { 'Set-Cookie': auth.cookieHeader } : {};
-  return jsonResponse({ url: shareUrl, expiresAt: exp * 1000 }, 200, extra);
+  return jsonResponse({ url: shareUrl, expiresAt: (signedDay + SHARE_DAYS + 1) * DAY * 1000 }, 200, extra);
 }
 
-async function verifyShare(token, target, env) {
-  const parts = token.split('.');
-  if (parts.length !== 3) return false;
-  const [expStr, nonce, signature] = parts;
-  const exp = Number(expStr);
-  if (!Number.isFinite(exp) || exp <= nowSec()) return false;
-  if (!nonce || !signature) return false;
+async function verifyShare(token, target, env, dayStr) {
+  if (token.length !== Math.ceil(SHARE_SIG_BYTES * 8 / 6)) return false;
+  const expDay = parseInt(dayStr, 36);
+  const today = Math.floor(nowSec() / DAY);
+  if (!Number.isFinite(expDay) || expDay > today || today - expDay > SHARE_DAYS) return false;
   let secret;
   try { secret = await getShareSecret(env); } catch (e) { return false; }
-  const expected = await hmac(secret, expStr + '.' + nonce + '.' + target);
-  return constantTimeEqual(signature, expected);
+  return constantTimeEqual(token, await hmac(secret + ':' + dayStr, target, SHARE_SIG_BYTES));
 }
 
 export async function onRequest(context) {
@@ -852,6 +884,7 @@ export async function onRequest(context) {
     }
 
     let mode = 'raw';
+    let dayStr = '';
     let token = '';
     let encodedTarget = path.slice(1);
     if (path.startsWith('/s/') || path.startsWith('/d/')) {
@@ -859,8 +892,12 @@ export async function onRequest(context) {
       const rest = path.slice(3);
       const slash = rest.indexOf('/');
       if (slash <= 0) return htmlResponse(renderDenied(theme), 400);
-      token = rest.slice(0, slash);
-      encodedTarget = rest.slice(slash + 1);
+      dayStr = rest.slice(0, slash);
+      const rest2 = rest.slice(slash + 1);
+      const slash2 = rest2.indexOf('/');
+      if (slash2 <= 0) return htmlResponse(renderDenied(theme), 400);
+      token = rest2.slice(0, slash2);
+      encodedTarget = rest2.slice(slash2 + 1);
     }
 
     let targetStr;
@@ -876,10 +913,10 @@ export async function onRequest(context) {
 
     if (!auth.valid) {
       if (!token) return redirect('/login');
-      const allowed = await verifyShare(token, targetStr, env);
+      const allowed = await verifyShare(token, targetStr, env, dayStr);
       if (!allowed) return htmlResponse(renderDenied(theme), 403);
       if (mode === 's') {
-        const direct = '/d/' + token + '/' + encodedTarget + url.search;
+        const direct = '/d/' + dayStr + '/' + token + '/' + encodedTarget + url.search;
         return htmlResponse(renderInterstitial(direct, theme));
       }
     }
