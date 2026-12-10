@@ -355,6 +355,38 @@ const STYLES = `
     font-size: .875rem; opacity: 0; pointer-events: none; transition: opacity .2s ease; z-index: 200;
   }
   .toast.show { opacity: 1; }
+
+  .auth-shell {
+    min-height: 100vh; display: grid; place-items: center; padding: 2rem;
+    background: rgba(8, 10, 22, 0.42);
+  }
+  .auth-card { width: min(100%, 22rem); text-align: center; color: #f5f5f5; }
+  .auth-mark {
+    display: flex; align-items: center; justify-content: center; gap: .75rem;
+    margin-bottom: 2.75rem; font-size: .72rem; font-weight: 500;
+    letter-spacing: .32em; text-transform: uppercase; color: rgba(255,255,255,.88);
+  }
+  .auth-mark:before, .auth-mark:after {
+    content: ''; width: 1.75rem; height: 1px; background: rgba(255,255,255,.32);
+  }
+  .auth-input {
+    width: 100%; padding: .85rem .25rem; background: transparent; color: #fff;
+    border: 0; border-bottom: 1px solid rgba(255,255,255,.35); border-radius: 0;
+    font-size: 1rem; text-align: center; outline: none;
+    transition: border-color .2s ease;
+  }
+  .auth-input::placeholder { color: rgba(255,255,255,.42); }
+  .auth-input:focus { border-bottom-color: #d4af37; }
+  .auth-button {
+    width: 100%; margin-top: 2.25rem; padding: .8rem;
+    border: 1px solid rgba(212,175,55,.6); background: transparent;
+    color: #e8c96a; font-size: .8rem; font-weight: 500; letter-spacing: .28em;
+    cursor: pointer; transition: background-color .2s ease, border-color .2s ease;
+  }
+  .auth-button:hover { background: rgba(212,175,55,.12); border-color: #d4af37; }
+  .auth-button:focus-visible, .auth-input:focus-visible { outline: 1px solid #d4af37; outline-offset: 4px; }
+  .auth-error { min-height: 1.2rem; margin-top: 1rem; font-size: .8rem; color: #ffb4a8; }
+  @media (prefers-reduced-motion: reduce) { body { animation: none; } }
 `;
 
 function renderShell(theme, title, bodyContent, script, withQrious = false) {
@@ -376,17 +408,15 @@ ${script ? '<script>' + script + '</script>' : ''}
 
 function renderLogin(theme, error = '') {
   const body = `
-  <div class="main-container">
-    <main class="content">
-      <div class="center-card">
-        <h1>CF-Link-Proxy</h1>
-        <form method="post" action="/api/login">
-          <input class="field" type="password" name="password" placeholder="请输入访问密码" autocomplete="current-password" required autofocus>
-          <button class="primary-btn" type="submit" style="margin-top:1rem">登录</button>
-        </form>
-        <div class="error-text">${escapeHtml(error)}</div>
-      </div>
-    </main>
+  <div class="auth-shell">
+    <div class="auth-card">
+      <div class="auth-mark">CF-Link-Proxy</div>
+      <form method="post" action="/api/login">
+        <input class="auth-input" type="password" name="password" placeholder="访问密码" aria-label="访问密码" autocomplete="current-password" required autofocus>
+        <button class="auth-button" type="submit">登 录</button>
+      </form>
+      <div class="auth-error">${escapeHtml(error)}</div>
+    </div>
   </div>`;
   return renderShell(theme, '登录 - CF-Link-Proxy', body, '');
 }
