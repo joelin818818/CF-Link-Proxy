@@ -177,9 +177,8 @@ function normalizeTarget(input) {
 
 function sameOrigin(request, url) {
   const origin = request.headers.get('Origin');
-  if (origin && origin !== url.origin) return false;
-  if (request.headers.get('Sec-Fetch-Site') === 'cross-site') return false;
-  return true;
+  if (!origin || origin === 'null') return true;
+  return origin === url.origin;
 }
 
 function escapeHtml(value) {
