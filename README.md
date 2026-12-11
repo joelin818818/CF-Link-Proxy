@@ -21,6 +21,7 @@ CF-Link-Proxy 是一个部署在 Cloudflare Pages 上的单文件代理下载工
 | 中转页面 | 未登录用户打开分享链接时先显示“正在打开”动画，再跳转代理 |
 | 角色区分 | 已登录用户可使用 GET / HEAD / POST；未登录分享链接仅 GET / HEAD |
 | 页面兼容 | HTML 响应会注入 `<base>` 并重写标签属性中的链接，提升静态页面显示完整度 |
+| 下载兼容 | 对需要时效签名的下载源，转发前自动换取临时链接 |
 | 请求头治理 | 不向目标站转发 Cookie、Authorization 等敏感头 |
 | 国内 CDN | 二维码库使用 BootCDN，带 SRI 完整性校验 |
 
@@ -109,6 +110,6 @@ const specialCases = {
 
 ## 版本与协议
 
-当前版本 v2.2.0，更新记录见 [VERSIONS.md](./VERSIONS.md)。
+当前版本 v2.2.1，更新记录见 [VERSIONS.md](./VERSIONS.md)。
 
 本项目基于 [MIT 协议](./LICENSE) 开源。

@@ -30,6 +30,9 @@ const specialCases = {
   }
 };
 
+const QQ_SIGN_API = 'https://im.qq.com/http2rpc/gotrpc/noauth/trpc.qqntv2.urlsign.UrlSign/GetSign';
+const QQ_SIGN_HOSTS = new Set(['qqdl.gtimg.cn', 'qqpatch.gtimg.cn', 'fqddl.gtimg.cn']);
+
 const encoder = new TextEncoder();
 
 const SECURITY_HEADERS = {
@@ -577,7 +580,7 @@ function renderHome(theme) {
 
     <footer class="footer">
       <p>通过 CF 网络中继请求 · <kbd>/</kbd> 键快速聚焦搜索框</p>
-      <p style="margin-top: 0.5rem; font-size: 0.75rem; opacity: 0.6;">v2.2</p>
+      <p style="margin-top: 0.5rem; font-size: 0.75rem; opacity: 0.6;">v2.2.1</p>
     </footer>
   </div>
   <div id="toast" class="toast"></div>`;
@@ -774,12 +777,37 @@ function injectBaseTag(html, finalUrl) {
   return /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, match => match + baseTag) : baseTag + html;
 }
 
+async function resolveDownloadUrl(targetUrl) {
+  if (!QQ_SIGN_HOSTS.has(targetUrl.hostname) || targetUrl.searchParams.has('sign')) return targetUrl;
+  try {
+    const res = await fetch(QQ_SIGN_API, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-oidb': JSON.stringify({ uint32_command: '0x9b8e', uint32_service_type: 1 })
+      },
+      body: JSON.stringify({ url: targetUrl.toString() }),
+      signal: AbortSignal.timeout(10000)
+    });
+    if (!res.ok) throw new Error('签名接口 HTTP ' + res.status);
+    const data = await res.json();
+    if (data.retcode !== 0 || !data.data || !data.data.url) {
+      throw new Error('签名接口返回异常: ' + data.retcode);
+    }
+    return new URL(data.data.url);
+  } catch (e) {
+    console.error('QQ 下载签名失败，回退原地址:', e);
+    return targetUrl;
+  }
+}
+
 async function doProxy(request, targetUrl, renewedCookie) {
   const dropRequest = new Set([
     'cookie', 'authorization', 'proxy-authorization', 'host', 'content-length',
     'origin', 'referer', 'sec-fetch-site', 'sec-fetch-mode', 'sec-fetch-dest',
     'cf-connecting-ip', 'x-forwarded-for', 'x-forwarded-proto', 'x-forwarded-host'
   ]);
+  targetUrl = await resolveDownloadUrl(targetUrl);
   const headers = new Headers();
   for (const [key, value] of request.headers) {
     if (!dropRequest.has(key.toLowerCase())) headers.append(key, value);
